@@ -24,11 +24,9 @@ Rate: 180 wpm. User listened and confirmed whether pitch changed.
 
 ## Conclusion
 
-**`[[pbas N]]` works on ALL voice tiers** — legacy, Enhanced, AND Premium.
+Pitch changed audibly for Fred, Evan and Zoe. Other voices may handle embedded commands differently. See [the macOS 26 timing tests](voice-installation-research.md#timing-check) for Aaron and Nora.
 
-The web documentation claiming otherwise is either outdated (may have been true on older macOS versions) or incorrect. Apple appears to have extended `[[pbas]]` support to modern neural voices at some point.
-
-### Also confirmed working on all tiers
+### Results for the three tested voices
 
 | Command | Legacy | Enhanced | Premium |
 |---------|:---:|:---:|:---:|
@@ -46,4 +44,4 @@ The web documentation claiming otherwise is either outdated (may have been true 
 
 ## Impact on xsay
 
-xsay's consumer prepends `[[volm V]][[pbas P]]` to messages before calling `say`. This testing confirms the `[[pbas P]]` prefix **actually affects the output** on Enhanced and Premium voices — it's not being silently ignored as the research initially suggested.
+xsay's consumer prepends `[[volm V]][[pbas P]]` to messages before calling `say`. The pitch setting affected the tested Enhanced and Premium voices.

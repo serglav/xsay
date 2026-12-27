@@ -1,5 +1,13 @@
 # xsay Changelog
 
+## Unreleased
+
+- Speech requests are quiet on success. `--verbose` reports the requested profile and message on stderr after a queue write.
+- Fixed unwanted emphasis pauses around numeric and sound tokens on Bash 3.2.
+- Simplified help and agent instructions around plain speech and natural punctuation.
+- Added optional Aaron and Nora profiles to the shipped configuration. Existing configs are preserved. See [profile setup](PROFILES.md).
+- New repository announcements rely on punctuation and the existing end-of-message buffer.
+
 ## v3.5.1 — 2026-03-17
 
 ### Changed

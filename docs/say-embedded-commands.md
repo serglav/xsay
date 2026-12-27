@@ -37,7 +37,7 @@ Embedded commands use `[[command]]` delimiters inline in text. Processed by the 
 
 | Command | Syntax | Description |
 |---------|--------|-------------|
-| `slnc` | `[[slnc N]]` | Silence in milliseconds. Universally supported. |
+| `slnc` | `[[slnc N]]` | Requested silence in milliseconds. [Support varies by voice](voice-installation-research.md#timing-check). |
 | `rset` | `[[rset 0]]` | Reset all parameters to defaults. |
 
 ### Input Mode

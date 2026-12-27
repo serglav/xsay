@@ -1,14 +1,28 @@
-# macOS Voice Installation Research — Definitive Findings
+# macOS voice availability
 
-Researched: 2026-03-03. macOS 15.x Sequoia, Apple Silicon.
+## macOS 26.5.2 on Apple silicon
 
-## Primary Question
+Use the system voice by omitting the profile. To compare alternatives, open [System Settings → Accessibility → Read & Speak → System voice](https://support.apple.com/guide/mac-help/mchlp2290/mac). Preview voices, download the ones you want, then check the installed names with `say -v '?'`. A project profile alone cannot install a voice.
 
-**Can Enhanced/Premium macOS TTS voices be installed via CLI?**
+### US English voices observed on the test Mac
 
-**Answer: No. Not through any method.**
+| macOS command | Name in the local speech inventory | Result |
+|---|---|---|
+| `say` without a voice option | System selection | Distinct render from explicitly selecting Voice 1 |
+| `say -v "Voice 1"` | Aaron | Rendered speech |
+| `say -v "Voice 4"` | Nora | Rendered speech |
 
-## Every Method Tested
+The local `NSSpeechSynthesizer` inventory mapped these numbered voices to Aaron and Nora. `AVSpeechSynthesisVoice` did not list them or resolve the tested identifiers. [Apple describes restrictions on Siri voices in AVSpeechSynthesizer](https://developer.apple.com/videos/play/wwdc2020/10022/). The command-line results apply to this installation. They do not demonstrate access to [Siri AI Expressive Voices](https://support.apple.com/en-euro/guide/mac-help/mchl31570551/27/mac/27).
+
+### Timing check
+
+Using `say -r 180 -o` and xsay’s normal volume and pitch controls, we rendered the same two sentences with three different breaks after the period. The variants used punctuation alone, one 100 ms silence instruction, or three instructions requesting 200, 100 and 200 ms. For each of Aaron and Nora, all three outputs had identical decoded audio. The system default and Zoe produced different audio for each variant. Token durations are requested values. Results can vary with the voice and OS.
+
+## Earlier installation tests on macOS 15 (March 2026)
+
+The following historical checks found no supported command-line installer for Enhanced and Premium voices.
+
+### Methods tested
 
 | Method | Can install? | Details |
 |--------|:---:|---------|
@@ -57,17 +71,6 @@ https://updates.cdn-apple.com/2021/mobileassets/071-26769/D6BADDC4-9AA3-4948-952
 
 Download URLs exist in the manifest but Enhanced voices (TTSAXResourceModel) have `_DownloadSize: 0` — actual URLs are resolved dynamically at download time by `assetsd`. Cannot be curled directly.
 
-## Siri Voices
-
-| Approach | Works? |
-|----------|:---:|
-| `say -v "Siri"` | No — falls back to default |
-| `AVSpeechSynthesisVoice(identifier: "com.apple.siri.natural.Aaron")` | No — returns nil |
-| Siri TTS frameworks (`SiriTTS.framework`, `SiriSpeechSynthesis.framework`) | Private — not available to apps |
-| Voices tagged "Hi, I'm Siri!" (Ona, Tara) | Yes — these are regular voices Siri uses, accessible via `say` |
-
-Siri's neural voice engine is a completely separate, private pipeline. Not accessible to any third-party program.
-
 ## AVSpeechSynthesizer vs NSSpeechSynthesizer vs `say`
 
 | Feature | `say` CLI | NSSpeechSynthesizer | AVSpeechSynthesizer |
@@ -83,17 +86,3 @@ Siri's neural voice engine is a completely separate, private pipeline. Not acces
 | Install voices | No | No | No |
 | Personal Voice | No | No | Yes (macOS 14+, auth required) |
 | Deprecated? | No (CLI) | Yes (macOS 14+) | No (current API) |
-
-## The Only Way to Install Voices
-
-**System Settings > Accessibility > Spoken Content > System Voice > Manage Voices**
-
-On macOS 15 Sequoia, the path may have moved to VoiceOver settings.
-
-## Recommendations for xsay
-
-1. **README must document voice download** — clear instructions with exact GUI path
-2. **Add voice validation** — check `say -v '?'` to warn if configured voice isn't installed
-3. **Compact fallback is usable** — voice C in testing "sounded okay" per user
-4. **`[[pbas]]` works on all tiers** — xsay's pitch prefix is effective (debunked claim it doesn't work on Enhanced/Premium)
-5. **`--duck-audio` flag** — consider adding to xsay for automatic audio ducking

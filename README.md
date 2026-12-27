@@ -1,11 +1,10 @@
 # xsay
 
-**v3.5.1** — Project-aware macOS TTS CLI with voice profiles, inline sound effects, and async FIFO queue.
+xsay reads text aloud on macOS. This guide describes the working tree. See [Unreleased changes](docs/CHANGELOG.md#unreleased) for differences from Homebrew v3.5.1.
 
 ```bash
 xsay "Hello world"
-xsay "{ping} Task complete {hero}"
-xsay zoe: "Switching voices is easy"
+xsay "Tests passed. The build is ready."
 xsay -k                               # kill all speech instantly
 ```
 
@@ -41,25 +40,15 @@ PREFIX=/usr/local make install
 
 ### Default Voice
 
-xsay uses your **macOS system voice** by default (System Settings > Accessibility > Spoken Content). No configuration needed — whatever voice you have set system-wide is what xsay speaks with.
-
-For best quality, download an Enhanced or Premium voice (free, ~100-900MB each):
-
-1. Open **System Settings > Accessibility > Spoken Content**
-2. Click **System Voice** dropdown > **Manage Voices...**
-3. Download voices like Evan (Enhanced), Zoe (Premium), or any you prefer
-
-Named profiles (`evan:`, `zoe:`, etc.) override the system voice with their specific voice.
+Use `xsay "message"` for normal speech. Without a profile or a project voice override, xsay leaves voice selection to macOS. Preview or download voices in **System Settings → Accessibility → Read & Speak → System voice**. See [Apple’s voice settings](https://support.apple.com/guide/mac-help/mchlp2290/mac) and [voice research](docs/voice-installation-research.md).
 
 ---
 
 ## Quick Start
 
 ```bash
-xsay "Hello world"                    # speak with system voice
-xsay "{ping} Starting build {2}"      # sound effect + 200ms pause
-xsay zoe: "Different voice"           # use a named profile
-xsay evan++: "Faster speech"          # speed boost (+20 wpm)
+xsay "I found the cause. I’m checking the fix."
+xsay --verbose "The checks passed."   # queue confirmation on stderr
 xsay --sounds                         # list available sound effects
 xsay -l                               # list voice profiles
 xsay -k                               # kill speech immediately
@@ -69,17 +58,17 @@ xsay -k                               # kill speech immediately
 
 ## AI Agent Integration
 
-xsay was built for voice-narrated AI coding sessions. Three commands give AI agents everything they need:
+Use plain sentences for progress, blockers and summaries. Switch voices only on request. Successful speech requests produce no terminal output. `--verbose` reports a successful queue write. Playback happens later.
 
 | Command | Purpose |
 |---------|---------|
-| `xsay --context` | Quick reference for AI agents — usage, voices, pause rules, sound effects (~40 lines) |
+| `xsay --context` | Quick reference for natural speech and optional sounds |
 | `xsay --afk` | Self-contained autonomous session protocol — voice rules, update tiers, session boundaries |
 | `xsay -k` | Kill switch — instantly stops all speech |
 
 ### `--context` — AI Quick Reference
 
-Outputs a focused spec designed for LLM context windows. Dynamic — lists voices from your project config and sounds from the installed soundfx directory. Teaches the agent how to call xsay correctly with one call pattern, pause rules, and sound semantics.
+Lists the preferred command and pacing guidance. Use `--list-voices` and `--sounds` for the full inventories.
 
 ```bash
 xsay --context    # paste into AI context or load via tool
@@ -87,11 +76,7 @@ xsay --context    # paste into AI context or load via tool
 
 ### `--afk` — Autonomous Session Protocol
 
-Self-contained protocol for when you step away and let an AI agent work autonomously. Includes syntax cheat sheet (so the agent doesn't also need `--context`), voice rules, and three update tiers:
-
-- **Heartbeat** — every ~3 actions, voice-only status
-- **Phase Gate** — at phase boundaries, voice + 1-line chat
-- **Inflection Point** — blocked/done/tests, voice + full summary
+Covers brief spoken updates, milestones, blockers, test results and handoffs when a session ends early.
 
 ```bash
 xsay --afk       # agent reads this once, knows how to keep you posted
@@ -118,7 +103,7 @@ Then activate in Claude Code:
 /output-style xsay-tts
 ```
 
-Claude will narrate state transitions, use sound effects for semantic boundaries, and provide voice feedback throughout coding sessions.
+Claude can give short spoken updates at milestones. Sounds are optional.
 
 ---
 
@@ -126,12 +111,13 @@ Claude will narrate state transitions, use sound effects for semantic boundaries
 
 | Flag | Action |
 |------|--------|
-| `-v NAME` | Select voice profile by section name |
+| `--verbose` | Report the queued message and profile on stderr |
+| `-v NAME`, `--voice NAME` | Select voice profile by section name |
 | `-l`, `--list-voices` | List all profiles with voice/rate/vol/pitch/flags |
 | `--sounds [name]` | List sound effects or preview one by name |
 | `--update` | Sync built-in profiles from master config, preserve custom |
 | `--config` | Show paths, architecture, config status |
-| `--context` | AI-focused quick reference — dynamic voices + sounds (~40 lines) |
+| `--context` | Agent speech and pacing guide |
 | `--afk` | Autonomous session protocol for AI agents (self-contained) |
 | `-k`, `--kill` | Kill consumer + child processes (`say`/`afplay`), clean up FIFO |
 | `--version` | Print version |
@@ -164,18 +150,13 @@ Inline sound effects via `{name}` tokens. Plays `.aiff` files between speech seg
 
 ### Pauses
 
-Use `{N}` for pauses in tenths of a second. `{2}` (200ms) is the recommended max — macOS `say` already pauses naturally on punctuation.
+Let punctuation handle pacing. Most messages need no explicit pauses. Use `{1}` sparingly between phrases where you want a brief extra break. Avoid pause tokens after punctuation or at the end of a message.
 
-```bash
-xsay "First part {2} second part"     # 200ms pause
-xsay "Step one {1} step two"          # 100ms micro-pause
-```
-
-> **Rule**: Never place `{N}` after punctuation (`.` `!` `?` `,`) — `say` already pauses there.
+`{N}` requests N tenths of a second. The actual timing depends on the voice. Some voices ignore embedded pauses.
 
 ### Emphasis
 
-Double-quoted words get a micro-pause (200ms) for emphasis:
+Literal double quotes inside a message request 200 ms of silence each. Shell quoting around the whole argument has no speech effect.
 
 ```bash
 xsay 'This is "really" important'
@@ -185,11 +166,13 @@ xsay 'This is "really" important'
 
 ## Voice Profiles
 
-4 built-in profiles. The default voice uses your macOS system voice. Named profiles override with specific voices.
+The shipped config has six optional profiles. See [Voice Profiles](docs/PROFILES.md) for existing projects and local voice availability.
 
 | Profile | Voice | Rate | Flags |
 |---------|-------|------|-------|
 | default | (system voice) | 180 | — |
+| aaron | Voice 1 (US English) | inherited | aaron |
+| nora | Voice 4 (US English) | inherited | nora |
 | evan | Evan (Enhanced) | 175 | evan |
 | nathan | Nathan (Enhanced) | 190 | nathan, repo |
 | zoe | Zoe (Premium) | 180 | zoe, narrate |
@@ -231,7 +214,7 @@ Created automatically on first run. Edit to change default voice, rate, volume, 
 <project-root>/.xsay
 ```
 
-Created interactively on first run in a project. Overrides global defaults for that project.
+Copied automatically from the master config on first use. Existing projects keep their settings. `--update` replaces top-level settings and matching sections from the master, retaining project-only sections.
 
 ### Repo context announcements
 
@@ -241,9 +224,9 @@ When you switch git repos, xsay announces the new repository using the `[nathan]
 [nathan]
 voice=Nathan (Enhanced)
 rate=190
-stale_minutes=5       # re-announce after N min idle (0=always, -1=never)
-enabled=true          # false to disable
-template=REPO {2} {repo}
+stale_minutes=5
+enabled=true
+template=REPO {repo}.
 # Placeholders: {repo}, {branch}, {commit}, {time}
 ```
 
@@ -262,7 +245,7 @@ xsay uses an async FIFO queue architecture:
 
 1. `xsay "message"` writes to a named pipe (`/tmp/xsay-$USER.fifo`)
 2. A background consumer process reads from the pipe and calls macOS `say`
-3. Messages return instantly (~2ms); speech plays in order
+3. Speech plays in order after queueing
 4. The consumer self-terminates after 30 seconds of silence
 
 This means xsay never blocks your terminal or scripts. Use `xsay -k` to kill the consumer and all speech immediately.
@@ -273,7 +256,7 @@ This means xsay never blocks your terminal or scripts. Use `xsay -k` to kill the
 
 - macOS 12+ (uses the built-in `say` command)
 - bash 3.2+ (ships with macOS)
-- An Enhanced or Premium voice (optional but recommended)
+- Additional voices are optional
 
 ---
 

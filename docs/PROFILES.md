@@ -1,21 +1,39 @@
 # Voice Profiles
 
-xsay ships with 4 built-in voice profiles. Switch profiles with `name:` prefix or `-v name`.
-
-```bash
-xsay zoe: "Hello from Zoe"
-xsay -v nathan "Clear and crisp"
-```
+Prefer `xsay "message"` for routine speech. The top-level `voice` setting in the project config overrides the macOS default. Use `xsay --list-voices` to inspect project profiles and `say -v '?'` for voices installed on this Mac.
 
 ## Built-in Profiles
 
 | Profile | Voice | Rate (wpm) | Volume | Pitch | Flags | Use Case |
 |---------|-------|-----------|--------|-------|-------|----------|
-| default | Evan (Enhanced) | 180 | 1.0 | 45 | — | Default, balanced |
+| default | macOS system voice | 180 | 1.0 | 45 | — | Everyday speech |
+| aaron | Voice 1 | inherited | inherited | inherited | aaron | Optional US English |
+| nora | Voice 4 | inherited | inherited | inherited | nora | Optional US English |
 | evan | Evan (Enhanced) | 175 | 1.0 | 45 | evan | General use |
 | nathan | Nathan (Enhanced) | 190 | 0.9 | 45 | nathan, repo | Repo context announcer |
 | zoe | Zoe (Premium) | 180 | 1.0 | 45 | zoe, narrate | Narration |
 | tom | Tom (Enhanced) | 185 | 1.0 | 45 | tom | Deep, calm |
+
+## Adding Aaron and Nora to older projects
+
+The shipped config includes both profiles. Existing configs stay unchanged after an upgrade. Check for `Voice 1` and `Voice 4` under `en_US` in `say -v '?'`. Names and availability can vary by Mac. Preview the voices before choosing one.
+
+Add only missing sections to the project `.xsay` and optionally to `~/.config/xsay/xsay.conf` for new projects. `--update` copies from the master config and replaces matching project sections and top-level settings.
+
+```ini
+[aaron]
+voice=Voice 1
+flag=aaron
+
+[nora]
+voice=Voice 4
+flag=nora
+```
+
+```bash
+xsay aaron: "The tests passed."
+xsay -v nora "The tests passed."
+```
 
 ## Flags
 
@@ -65,6 +83,4 @@ To see all voices installed on your Mac:
 say -v '?'
 ```
 
-Enhanced and Premium voices sound significantly better than standard voices. Download them from:
-
-**System Settings > Accessibility > Spoken Content > System Voice > Manage Voices**
+Preview and download voices in **System Settings → Accessibility → Read & Speak → System voice**. See [voice research](voice-installation-research.md) for observed differences between macOS speech engines.
