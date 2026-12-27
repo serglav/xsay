@@ -1,6 +1,6 @@
 # xsay Changelog
 
-## Unreleased
+## v3.6.0 — 2026-12-27
 
 - Speech requests are quiet on success. `--verbose` reports the requested profile and message on stderr after a queue write.
 - Fixed unwanted emphasis pauses around numeric and sound tokens on Bash 3.2.

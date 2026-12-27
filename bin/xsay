@@ -1,5 +1,5 @@
 #!/bin/bash
-# xsay v3.5.1 — project-aware macOS TTS with voice-name profiles + inline sound effects
+# xsay v3.6.0 — project-aware macOS TTS with voice-name profiles + inline sound effects
 
 set -o errexit
 set -o nounset
@@ -507,7 +507,7 @@ ensure_master_config() {
 
   # Fallback: write minimal seed config (broken install — shipped default missing)
   {
-    echo "# xsay v3.5.1 master config"
+    echo "# xsay v3.6.0 master config"
     echo "# voice=  (empty = use macOS system voice; set to override)"
     echo "rate=${DEFAULT_RATE}"
     echo "volume=${DEFAULT_VOLUME}"
@@ -583,7 +583,7 @@ interactive_create_xsay() {
 
   # Last resort when the master config cannot be copied.
   {
-    echo "# xsay v3.5.1 master config"
+    echo "# xsay v3.6.0 master config"
     echo "# Keys: voice, rate (wpm), volume (0.0-1.0), pitch (0-127), flag (comma-separated triggers)"
     echo "# voice=  (empty = use macOS system voice; set to override)"
     echo "rate=${DEFAULT_RATE}"
@@ -1340,7 +1340,7 @@ list_sounds() {
 
 show_help() {
   cat <<'EOF'
-xsay v3.5.1 — macOS text to speech
+xsay v3.6.0 — macOS text to speech
 
   xsay "Tests passed. The build is ready."
 
@@ -1589,7 +1589,7 @@ main() {
         shift
         ;;
       --version)
-        echo "xsay 3.5.1"
+        echo "xsay 3.6.0"
         exit 0
         ;;
       -v|--voice)

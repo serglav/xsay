@@ -1,6 +1,6 @@
 # xsay
 
-xsay reads text aloud on macOS. This guide describes the working tree. See [Unreleased changes](docs/CHANGELOG.md#unreleased) for differences from Homebrew v3.5.1.
+**xsay v3.6.0** reads text aloud on macOS. See [release notes](docs/CHANGELOG.md) for changes and upgrade guidance.
 
 ```bash
 xsay "Hello world"
