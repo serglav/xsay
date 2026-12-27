@@ -5,7 +5,7 @@ set -o errexit
 set -o nounset
 set -o pipefail
 
-DEFAULT_VOICE=""  # empty = use macOS system voice (System Settings > Accessibility > Spoken Content)
+DEFAULT_VOICE=""  # empty = use macOS system voice (System Settings > Accessibility > Read & Speak)
 DEFAULT_RATE="180"
 DEFAULT_VOLUME="1.0"
 DEFAULT_PITCH="45"
@@ -58,7 +58,7 @@ DEFAULT_CONFIG_FILE="${XSAY_INSTALL_PREFIX}/share/xsay/xsay.conf"
 
 DEFAULT_REPO_STALE_MINUTES="5"
 DEFAULT_REPO_ENABLED="true"
-DEFAULT_REPO_TEMPLATE="REPO {2} {repo} {5}"
+DEFAULT_REPO_TEMPLATE="REPO {repo}."
 
 REPO_STALE_MINUTES="${DEFAULT_REPO_STALE_MINUTES}"
 REPO_ENABLED="${DEFAULT_REPO_ENABLED}"
@@ -66,7 +66,6 @@ REPO_TEMPLATE="${DEFAULT_REPO_TEMPLATE}"
 
 NON_INTERACTIVE_MISSING_CONFIG="false"
 PROJECT_ROOT_IS_HOME="false"
-XSAY_RESOLVED_ROOT=""
 
 GIT_REPO_NAME=""
 GIT_BRANCH=""
@@ -366,7 +365,7 @@ list_profiles() {
   local config_file="${project_root}/.xsay"
 
   echo "Voice profiles:"
-  printf "  %-18s voice=%-22s rate=%-5s vol=%-5s pitch=%-5s\n" "default" "${CONFIG_VOICE}" "${CONFIG_RATE}" "${CONFIG_VOLUME}" "${CONFIG_PITCH}"
+  printf "  %-18s voice=%-22s rate=%-5s vol=%-5s pitch=%-5s\n" "default" "${CONFIG_VOICE:-macOS system voice}" "${CONFIG_RATE}" "${CONFIG_VOLUME}" "${CONFIG_PITCH}"
 
   if [ ! -f "${config_file}" ]; then
     return 0
@@ -389,9 +388,9 @@ list_profiles() {
           flag_info="  flags=${sec_flag}"
         fi
         printf "  %-18s voice=%-22s rate=%-5s vol=%-5s pitch=%-5s%s\n" \
-          "${current_section}" "${sec_voice:-${DEFAULT_VOICE}}" \
-          "${sec_rate:-${DEFAULT_RATE}}" "${sec_volume:-${DEFAULT_VOLUME}}" \
-          "${sec_pitch:-${DEFAULT_PITCH}}" "${flag_info}"
+          "${current_section}" "${sec_voice:-${CONFIG_VOICE:-macOS system voice}}" \
+          "${sec_rate:-${CONFIG_RATE}}" "${sec_volume:-${CONFIG_VOLUME}}" \
+          "${sec_pitch:-${CONFIG_PITCH}}" "${flag_info}"
       fi
       current_section="${BASH_REMATCH[1]}"
       sec_voice=""
@@ -425,9 +424,9 @@ list_profiles() {
       flag_info="  flags=${sec_flag}"
     fi
     printf "  %-18s voice=%-22s rate=%-5s vol=%-5s pitch=%-5s%s\n" \
-      "${current_section}" "${sec_voice:-${DEFAULT_VOICE}}" \
-      "${sec_rate:-${DEFAULT_RATE}}" "${sec_volume:-${DEFAULT_VOLUME}}" \
-      "${sec_pitch:-${DEFAULT_PITCH}}" "${flag_info}"
+      "${current_section}" "${sec_voice:-${CONFIG_VOICE:-macOS system voice}}" \
+      "${sec_rate:-${CONFIG_RATE}}" "${sec_volume:-${CONFIG_VOLUME}}" \
+      "${sec_pitch:-${CONFIG_PITCH}}" "${flag_info}"
   fi
 }
 
@@ -471,7 +470,7 @@ SPEC:
     - If MASTER_CONFIG_FILE already exists, return 0 immediately (idempotent).
     - Attempt mkdir -p MASTER_CONFIG_DIR; warn and return 0 on failure.
     - Check MASTER_CONFIG_DIR is writable; warn and return 0 on failure.
-    - Write hardcoded seed template with all standard profiles plus [repo] profile.
+    - Seed minimal speech defaults if the shipped file is missing.
     - On write failure, warn and return 0.
   SUCCESS: MASTER_CONFIG_FILE exists with seed template.
   FAILURE: any filesystem error produces a warning; function always returns 0.
@@ -508,8 +507,7 @@ ensure_master_config() {
 
   # Fallback: write minimal seed config (broken install — shipped default missing)
   {
-    echo "# xsay v3.5.1.1 master config — edit here, then delete project .xsay to regenerate"
-    echo "# Voices: Evan (Enhanced) | Nathan (Enhanced) | Zoe (Premium) | Tom (Enhanced)"
+    echo "# xsay v3.5.1 master config"
     echo "# voice=  (empty = use macOS system voice; set to override)"
     echo "rate=${DEFAULT_RATE}"
     echo "volume=${DEFAULT_VOLUME}"
@@ -528,18 +526,18 @@ SPEC:
   PRE: .xsay missing at candidate root; candidate root provided.
   IO:
     in: candidate_root path
-    out: .xsay file with defaults + voice profiles; warnings on stderr; echo resolved root path.
+    out: .xsay file with defaults + voice profiles; warnings on stderr.
   BEHAVIOR:
-    - If .xsay exists at candidate_root, return candidate_root immediately.
-    - If candidate_root is HOME, never create .xsay there; warn and return candidate_root.
+    - If .xsay exists at candidate_root, return immediately.
+    - If candidate_root is HOME, never create .xsay there; warn and return.
     - Otherwise, call ensure_master_config; if MASTER_CONFIG_FILE exists, cp it to project .xsay.
-    - If master config unavailable, fall back to hardcoded seed (same content as ensure_master_config).
+    - If the master config is unavailable, seed the project locally.
     - Requires writable target directory.
   SUCCESS: .xsay created with defaults and voice profiles.
   FAILURE: refuse to create at HOME/unwritable; warn accordingly.
   INVAR: never overwrite existing .xsay.
 API:
-  interactive_create_xsay(candidate_root) -> echoes resolved root path
+  interactive_create_xsay(candidate_root) -> no stdout
 DOCSTRING CONTRACT:
   PRE: candidate_root resolved; .xsay absent.
   POST: .xsay exists if target is writable and not HOME; warnings on skips.
@@ -549,16 +547,12 @@ interactive_create_xsay() {
   local home="${HOME:-}"
 
   if [ -f "${candidate_root}/.xsay" ]; then
-    XSAY_RESOLVED_ROOT="${candidate_root}"
-    printf '%s\n' "${candidate_root}"
     return 0
   fi
 
   if [ -n "${home}" ] && [ "${candidate_root}" = "${home}" ]; then
     PROJECT_ROOT_IS_HOME="true"
     echo "Warning: .xsay missing but candidate root is HOME; not creating config there." >&2
-    XSAY_RESOLVED_ROOT="${candidate_root}"
-    printf '%s\n' "${candidate_root}"
     return 0
   fi
 
@@ -567,13 +561,11 @@ interactive_create_xsay() {
 
   if ! mkdir -p "${target_root}" 2>/dev/null; then
     echo "Warning: Could not ensure target directory '${target_root}' exists; skipping .xsay creation." >&2
-    printf '%s\n' "${candidate_root}"
     return 0
   fi
 
   if [ ! -w "${target_root}" ]; then
     echo "Warning: Target '${target_root}' is not writable; skipping .xsay creation." >&2
-    printf '%s\n' "${candidate_root}"
     return 0
   fi
 
@@ -585,16 +577,13 @@ interactive_create_xsay() {
     if ! cp "${MASTER_CONFIG_FILE}" "${config_file}" 2>/dev/null; then
       echo "Warning: Failed to copy master config to '${config_file}'; falling back to hardcoded seed." >&2
     else
-      XSAY_RESOLVED_ROOT="${target_root}"
-      printf '%s\n' "${target_root}"
       return 0
     fi
   fi
 
-  # Fallback: write hardcoded seed (same content as ensure_master_config)
+  # Last resort when the master config cannot be copied.
   {
-    echo "# xsay v3.5.1.1 master config — edit here, then delete project .xsay to regenerate"
-    echo "# Voices: Evan (Enhanced) | Nathan (Enhanced) | Zoe (Premium) | Tom (Enhanced)"
+    echo "# xsay v3.5.1 master config"
     echo "# Keys: voice, rate (wpm), volume (0.0-1.0), pitch (0-127), flag (comma-separated triggers)"
     echo "# voice=  (empty = use macOS system voice; set to override)"
     echo "rate=${DEFAULT_RATE}"
@@ -620,7 +609,7 @@ interactive_create_xsay() {
     echo "flag=nathan,repo"
     echo "stale_minutes=5"
     echo "enabled=true"
-    echo "template=REPO {2} {repo} {5}"
+    echo "template=REPO {repo}."
     echo ""
     echo "[zoe]"
     echo "voice=Zoe (Premium)"
@@ -635,15 +624,19 @@ interactive_create_xsay() {
     echo "volume=1.0"
     echo "pitch=45"
     echo "flag=tom"
+    echo ""
+    echo "[aaron]"
+    echo "voice=Voice 1"
+    echo "flag=aaron"
+    echo ""
+    echo "[nora]"
+    echo "voice=Voice 4"
+    echo "flag=nora"
   } > "${config_file}" 2>/dev/null || {
     echo "Warning: Failed to write .xsay at '${config_file}'." >&2
-    XSAY_RESOLVED_ROOT="${candidate_root}"
-    printf '%s\n' "${candidate_root}"
     return 0
   }
 
-  XSAY_RESOLVED_ROOT="${target_root}"
-  printf '%s\n' "${target_root}"
 }
 
 : '
@@ -883,7 +876,7 @@ SPEC:
   FAILURE: missing `say`, FIFO write error; warnings only; never nonzero exit.
   INVAR: never cause nonzero exit from main due to TTS issues; 500ms silent buffer appended for macOS.
 API:
-  write_to_fifo(voice, rate, volume, pitch, message)
+  write_to_fifo(voice, rate, volume, pitch, message, [diagnostic_profile])
 DOCSTRING CONTRACT:
   PRE: voice may be empty (system default); rate, volume, pitch are non-empty strings; message non-empty.
   POST: best-effort TTS attempted via FIFO; failures only produce warnings.
@@ -894,17 +887,19 @@ write_to_fifo() {
   local volume="$3"
   local pitch="$4"
   local message="$5"
+  local diagnostic_profile="${6:-}"
 
   if ! command -v say >/dev/null 2>&1; then
     echo "Warning: 'say' command not found; logging only" >&2
     return 0
   fi
 
-  ensure_consumer
+  if ! ensure_consumer; then
+    return 0
+  fi
 
   local expanded
-  expanded="$(expand_pauses "${message}")"
-  expanded="$(expand_soundfx "${expanded}")"
+  expanded="$(expand_tokens "${message}")"
 
   # Replace double-quotes with 200ms pause — emphasis cue instead of vocalizing "quotation mark"
   expanded="${expanded//\"/ [[slnc 200]] }"
@@ -913,97 +908,43 @@ write_to_fifo() {
 
   if ! printf '%s\n' "${fifo_line}" >> "${FIFO_PATH}" 2>/dev/null; then
     echo "Warning: FIFO write failed; TTS skipped for this message" >&2
-    return 0
+  elif [ -n "${diagnostic_profile}" ]; then
+    printf 'xsay: [%s] Queued: %s\n' "${diagnostic_profile}" "${message}" >&2
   fi
 }
 
 : '
-CDD SECTION 5b: PAUSE_EXPANSION [pure]
+CDD SECTION 5b: TOKEN_EXPANSION [pure-ish]
 SPEC:
-  PRE: message string provided.
-  IO:
-    in: message (string potentially containing {N} pause tokens)
-    out: message with {N} tokens replaced by [[slnc N]] embedded commands.
-  BEHAVIOR:
-    - Scan for {N} where N is integer (tenths of a second).
-    - Convert N tenths to milliseconds (N * 100) for macOS say [[slnc N]].
-    - Replace each {N} token with [[slnc Nms]] inline.
-    - Non-matching braces pass through unchanged.
-  SUCCESS: all {N} tokens expanded to [[slnc N]].
-  FAILURE: none (no tokens = no change).
-  INVAR: only matches {digits} pattern; no side effects.
+  PRE: message provided; SOUNDFX_DIR identifies the installed sound directory.
+  IO: return speech markup on stdout. Only read sound file metadata.
+  BEHAVIOR: consume each brace token once, preserving unknown names literally.
+  INVAR: do not introduce quotation marks. They trigger emphasis pauses.
 API:
-  expand_pauses(message) -> echoes expanded message
+  expand_tokens(message)
 DOCSTRING CONTRACT:
-  PRE: message is a string.
-  POST: all {N} tokens replaced; non-matching text unchanged.
-  UNIT: N = tenths of a second (e.g., {2} = 200ms, {3} = 300ms, {5} = 500ms).
+  PRE: one text argument.
+  POST: numeric tokens request tenths of a second. Known sounds become markers.
 '
-expand_pauses() {
-  local msg="$1"
-  while [[ "${msg}" =~ \{([0-9]+)\} ]]; do
-    local full_match="${BASH_REMATCH[0]}"
-    local tenths="${BASH_REMATCH[1]}"
-    local ms=$(( tenths * 100 ))
-    msg="${msg/"${full_match}"/"[[slnc ${ms}]]"}"
-  done
-  printf '%s' "${msg}"
-}
-
-: '
-CDD SECTION 5b continued: SOUNDFX_EXPANSION [pure-ish]
-SPEC:
-  PRE: message string provided; SOUNDFX_DIR global set.
-  IO:
-    in: message (string potentially containing {name} sound effect tokens)
-    out: message with {name} tokens replaced by [[sfx:name]] markers (when matching .aiff exists).
-  BEHAVIOR:
-    - Scan for {name} where name is lowercase alpha + underscore ([a-z_]+).
-    - For each match, check if ${SOUNDFX_DIR}/${name}.aiff exists.
-    - Exists → replace {name} with [[sfx:name]] inline marker.
-    - Missing → leave {name} as literal text (no expansion).
-    - Non-matching braces pass through unchanged.
-  SUCCESS: all matching {name} tokens expanded to [[sfx:name]].
-  FAILURE: none (no tokens or no files = no change).
-  INVAR: only matches {alpha_underscore} pattern; digits pattern handled by expand_pauses.
-  NOTE: pure-ish — reads filesystem for file existence check only.
-API:
-  expand_soundfx(message) -> echoes expanded message
-DOCSTRING CONTRACT:
-  PRE: message is a string; SOUNDFX_DIR points to directory (may not exist).
-  POST: matching {name} tokens replaced; non-matching text unchanged.
-'
-expand_soundfx() {
-  local msg="$1"
-
-  # Early exit: no SOUNDFX_DIR or no {alpha} tokens
-  if [ ! -d "${SOUNDFX_DIR}" ]; then
-    printf '%s' "${msg}"
-    return 0
-  fi
-
-  # Iterate: replace {name} with [[sfx:name]] when .aiff exists
-  # Non-matching tokens get placeholder to avoid infinite loop
-  while [[ "${msg}" =~ \{([a-z_]+)\} ]]; do
-    local full_match="${BASH_REMATCH[0]}"
-    local sfx_name="${BASH_REMATCH[1]}"
-    local sfx_file="${SOUNDFX_DIR}/${sfx_name}.aiff"
-    if [ -f "${sfx_file}" ]; then
-      msg="${msg/"${full_match}"/"[[sfx:${sfx_name}]]"}"
+expand_tokens() {
+  local rest="$1" result="" token value
+  local pattern='\{([0-9]+|[a-z_]+)\}'
+  # Concatenate literal segments. Bash 3.2 can retain the quotes around
+  # replacement text inside a double-quoted parameter substitution.
+  while [[ "$rest" =~ $pattern ]]; do
+    token="${BASH_REMATCH[0]}"
+    value="${BASH_REMATCH[1]}"
+    result+="${rest%%"$token"*}"
+    rest="${rest#*"$token"}"
+    if [[ "$value" == [0-9]* ]]; then
+      result+="[[slnc $((10#$value * 100))]]"
+    elif [ -f "${SOUNDFX_DIR}/${value}.aiff" ]; then
+      result+="[[sfx:${value}]]"
     else
-      # No matching file — placeholder to skip and avoid infinite loop
-      msg="${msg/"${full_match}"/"__NOSFX_${sfx_name}__"}"
+      result+="$token"
     fi
   done
-
-  # Restore non-sfx tokens to original {name} form
-  while [[ "${msg}" =~ __NOSFX_([a-z_]+)__ ]]; do
-    local placeholder="${BASH_REMATCH[0]}"
-    local original_name="${BASH_REMATCH[1]}"
-    msg="${msg/"${placeholder}"/"{${original_name}}"}"
-  done
-
-  printf '%s' "${msg}"
+  printf '%s%s' "$result" "$rest"
 }
 
 : '
@@ -1016,11 +957,11 @@ SPEC:
 
 ensure_consumer():
   BEHAVIOR:
-    - Create FIFO at FIFO_PATH with mkfifo if absent; warn on failure and return 0.
+    - Create FIFO at FIFO_PATH with mkfifo if absent; warn on failure and return 1.
     - If PID_FILE exists and the recorded PID is alive (kill -0), return 0 immediately.
     - Double-fork spawn of this script with --consumer flag; sleep 0.05 for cold start.
   SUCCESS: consumer process running.
-  FAILURE: mkfifo or spawn failure; warn and return 0.
+  FAILURE: warn and return 1 if the FIFO cannot be created.
   INVAR: idempotent; at most one consumer per FIFO_PATH.
 
 consumer_loop():
@@ -1075,8 +1016,8 @@ kill_all() {
 ensure_consumer() {
   if [ ! -p "${FIFO_PATH}" ]; then
     if ! mkfifo "${FIFO_PATH}" 2>/dev/null; then
-      echo "Warning: Could not create FIFO at '${FIFO_PATH}'; TTS may be unavailable." >&2
-      return 0
+      echo "Warning: Could not create FIFO at '${FIFO_PATH}'; TTS skipped for this message." >&2
+      return 1
     fi
   fi
 
@@ -1329,8 +1270,9 @@ SPEC:
   FAILURE: none.
   INVAR: read-only; no side effects.
 API:
-  show_help(project_root)
-  show_context(project_root)
+  show_help()
+  show_context()
+  show_afk()
   show_config_info(project_root)
 DOCSTRING CONTRACT:
   PRE: project_root resolved.
@@ -1397,228 +1339,78 @@ list_sounds() {
 }
 
 show_help() {
-  local project_root="$1"
-  local config_file="${project_root}/.xsay"
-  local config_status="not found"
-  if [ -f "${config_file}" ]; then
-    config_status="found"
-  fi
+  cat <<'EOF'
+xsay v3.5.1 — macOS text to speech
 
-  cat <<EOF
-xsay v3.5.1 — project-aware text-to-speech with voice-name profiles
+  xsay "Tests passed. The build is ready."
 
-USAGE
-  xsay "message"                speak with default voice
-  xsay "Hello {2} world"        speak with 200ms pause
-  xsay "{ping} task done"       play ping sound, then speak
-  xsay zoe: message              speak with named profile
-  xsay -v evan message           speak with profile by section name
+Omit the prefix to use the project default (normally the macOS voice).
+Let punctuation set the pace. Successful speech requests print nothing.
 
 OPTIONS
-  -l, --list-voices             list available voice profiles
-  --sounds [name]               list sound effects (or preview one)
-  --update                      sync built-in profiles from master config
-  --config                      show paths, architecture, setup details
-  --context                     print LLM-optimized spec (for AI agents)
-  -h, --help                    show this help
+  -v, --voice NAME     Select a profile for this message
+  -l, --list-voices    Show project profiles and flags
+      --sounds [NAME]  List sounds or preview one
+      --verbose        Report queued speech on stderr
+  -k, --kill           Stop speech and clear the queue
+      --config         Show settings and paths
+      --update         Sync project settings from the master config
+      --context        Show the agent quick reference
+      --afk            Show the away-from-keyboard update guide
+      --version        Print the version
+  -h, --help           Show this help
 
-CONFIG
-  Project:  ${config_file}  [${config_status}]
-  Master:   ${MASTER_CONFIG_FILE}
-
-PAUSE TOKENS
-  {N} in message text inserts a pause (N = tenths of a second)
-  Examples: {1} = 100ms, {2} = 200ms, {3} = 300ms, {5} = 500ms
-
-SOUND EFFECTS
-  {name} in message text plays a sound from soundfx/ directory
-  Examples: {ping}, {hero}, {glass}
-  Only triggers when matching .aiff file exists; unknown names pass through.
-  Run: xsay --sounds  to list all available effects.
-
-PROFILES
-  evan, nathan, zoe, tom
-  Flags: narrate→zoe, repo→nathan
-
-SPEED MODIFIERS
-  Add + after profile name to boost speech rate (+10 wpm per +, max +++):
-    xsay evan+: "a bit faster"       +10 wpm
-    xsay evan++: "getting urgent"    +20 wpm
-    xsay evan+++: "full speed"       +30 wpm
+OPTIONAL
+  {ping} plays a sound. A flag such as zoe: selects a voice.
+  Add + before the colon for 10 extra words per minute, up to +++.
+  {N} requests N tenths of a second. Some voices ignore it.
+  Use pauses sparingly and never after punctuation.
 EOF
 }
 
 show_context() {
-  local project_root="$1"
-  local config_file="${project_root}/.xsay"
+  cat <<'EOF'
+# xsay — Agent quick reference
 
-  # ── Static: Overview, Usage, Pause ──
-  cat <<'CTXEOF'
-# xsay v3.5.1 — TTS for AI Agents (macOS)
+  xsay "I found the cause. I’m checking the fix."
 
-Speak aloud from your Bash tool. Returns in ~2ms (async).
-Use cases: narrate work progress, voice transparency layer,
-debate mode (alternate voices), AFK status updates, error/completion alerts.
+Use the same plain command for progress, blockers and summaries.
+Omit the voice prefix unless the user asks for a different voice.
+Let punctuation set the pace. Most messages need no pause tokens.
+Use {1} sparingly to request a 100 ms break between phrases.
+Never add pauses after punctuation or at the end of a message.
 
-## Usage
-
-  xsay "message"                   default voice
-  xsay "{ping} task complete"      sound effect + speech
-  xsay zoe: "narration text"       switch voice (prefix OUTSIDE quotes)
-  xsay evan++: "urgent update"     speed boost (+20 wpm)
-
-CTXEOF
-
-  # ── Dynamic: Available Voices from .xsay ──
-  echo "## Available Voices"
-  echo ""
-  printf "  %-12s %-6s %-6s %-6s %s\n" "voice" "rate" "vol" "pitch" "flags"
-  # Emit default voice first
-  printf "  %-12s %-6s %-6s %-6s %s\n" "default" "${CONFIG_RATE}" "${CONFIG_VOLUME}" "${CONFIG_PITCH}" "—"
-
-  if [ -f "${config_file}" ]; then
-    local ctx_section="" ctx_voice="" ctx_rate="" ctx_vol="" ctx_pitch="" ctx_flag=""
-    while IFS= read -r line || [ -n "${line}" ]; do
-      case "${line}" in ""|"#"*) continue ;; esac
-      if [[ "${line}" =~ ^\[([a-zA-Z0-9_-]+)\] ]]; then
-        if [ -n "${ctx_section}" ]; then
-          printf "  %-12s %-6s %-6s %-6s %s\n" \
-            "${ctx_section}:" "${ctx_rate:-${CONFIG_RATE}}" \
-            "${ctx_vol:-${CONFIG_VOLUME}}" "${ctx_pitch:-${CONFIG_PITCH}}" \
-            "${ctx_flag:-—}"
-        fi
-        ctx_section="${BASH_REMATCH[1]}"
-        ctx_voice="" ctx_rate="" ctx_vol="" ctx_pitch="" ctx_flag=""
-        continue
-      fi
-      local key="${line%%=*}" value="${line#*=}"
-      key="${key#"${key%%[![:space:]]*}"}" key="${key%"${key##*[![:space:]]}"}"
-      value="${value#"${value%%[![:space:]]*}"}" value="${value%"${value##*[![:space:]]}"}"
-      case "${key}" in
-        rate) ctx_rate="${value}" ;; volume) ctx_vol="${value}" ;;
-        pitch) ctx_pitch="${value}" ;; flag) ctx_flag="${value}" ;;
-      esac
-    done < "${config_file}"
-    # Print last section
-    if [ -n "${ctx_section}" ]; then
-      printf "  %-12s %-6s %-6s %-6s %s\n" \
-        "${ctx_section}:" "${ctx_rate:-${CONFIG_RATE}}" \
-        "${ctx_vol:-${CONFIG_VOLUME}}" "${ctx_pitch:-${CONFIG_PITCH}}" \
-        "${ctx_flag:-—}"
-    fi
-  fi
-
-  cat <<'CTXEOF'
-  default_voice=system (macOS Spoken Content setting)
-
-  Speed: append + per +10 wpm (max +++). evan+: evan++: evan+++:
-
-## Pause Tokens
-
-  RULE: NEVER place {N} after punctuation (. ! ? ,) — say already pauses.
-
-  {1}   100ms   micro-pause between phrases
-  {2}   200ms   standard pause — this is the max
-
-  GOOD:  xsay "Problem found. The issue is memory."
-  GOOD:  xsay "Step one {1} read config {2} then validate."
-  BAD:   xsay "Problem found. {5} The issue is..."
-
-CTXEOF
-
-  # ── Dynamic: Sound Effects from soundfx/ ──
-  echo "## Sound Effects"
-  echo ""
-  echo "  {name} in message plays the matching .aiff sound inline."
-  echo ""
-  cat <<'CTXEOF'
-  {ping}   attention / turn start       {glass}  error / issue found
-  {tink}   transition / acknowledgment  {funk}   blocked / warning
-  {hero}   completion / success         {pop}    quick ack / minor
-
-CTXEOF
-
-  # Dynamic sound list
-  if [ -d "${SOUNDFX_DIR}" ]; then
-    local sfx_names="" sfx_count=0
-    for f in "${SOUNDFX_DIR}"/*.aiff; do
-      [ -f "${f}" ] || continue
-      local sname
-      sname="$(basename "${f}" .aiff)"
-      if [ -n "${sfx_names}" ]; then
-        sfx_names="${sfx_names} ${sname}"
-      else
-        sfx_names="${sname}"
-      fi
-      sfx_count=$((sfx_count + 1))
-    done
-    echo "  All ${sfx_count}: ${sfx_names}"
-  fi
-
-  cat <<'CTXEOF'
-
-  Mixed: xsay "{ping} Hello {2} world {hero}"
-
-  AFK mode: xsay --afk (autonomous session protocol for AI agents)
-CTXEOF
+Optional sounds include {ping} for attention and {hero} for completion.
+Use --list-voices for profiles, --sounds for cues and --afk for updates.
+Speech requests print nothing on success. --verbose confirms queueing.
+EOF
 }
 
 show_afk() {
-  cat <<'AFKEOF'
-# xsay --afk — Autonomous Session Protocol
+  cat <<'EOF'
+# xsay — Updates while the user is away
 
-  SYNTAX (call via Bash tool, returns ~2ms)
-  ──────
-    xsay "message"                   default voice
-    xsay "{ping} task complete"      sound + speech
-    xsay narrate: "summary text"     voice switch (prefix OUTSIDE quotes)
-    xsay evan++: "urgent"            speed boost (+10 per +, max +++)
+Use one voice throughout. Omit the prefix unless asked to switch.
+Write short sentences. Let punctuation handle pauses.
+Speak for yourself. Never speak on the user’s behalf.
 
-  PAUSE: {1}=100ms {2}=200ms — that's the max.
-         NEVER after punctuation (. ! ?) — say already pauses.
+PROGRESS   About every three actions, give a brief voice update.
+  xsay "I found the cause. I’m checking the fix."
 
-  SOUNDS: {ping} start  {tink} transition  {hero} success
-          {glass} error  {funk} blocked  {pop} minor ack
+MILESTONE  Add a one-line chat update when a phase ends.
+  xsay "The fix is in place. I’m running the tests."
 
-  ┌─────────────────────────────────────────────────────┐
-  │  SESSION XSAY PROTOCOL                              │
-  │  Working on another project — you have the wheel.   │
-  │  Keep me posted via xsay.                           │
-  └─────────────────────────────────────────────────────┘
+BLOCKED    Explain the blocker in chat and say what you need.
+  xsay "I need your approval before I can publish."
 
-  VOICE RULES
-  ───────────
-    default     → heartbeats, phase gates, general speech
-    narrate:    → TLDR summaries only
-    announce:   → blocked/inflection points only
-    Never speak on behalf of the user
+TESTS      Report the outcome and any failures in chat.
+  xsay "One test failed. I’m checking the cause."
 
-  UPDATE TIERS
-  ────────────
-                     ┌─────────────┐
-    🟢 HEARTBEAT     │ ~3 actions  │  xsay "{progress}% — {task}"
-                     │             │  Voice only. No chat output.
-                     ├─────────────┤
-    🟡 PHASE GATE    │ boundaries  │  xsay "{completed}. Next, {follows}."
-                     │             │  + 1-line chat note
-                     ├─────────────┤
-    🔴 INFLECTION    │ blocked /   │  xsay announce: "{tag} — {summary}"
-                     │ done / test │  + full chat summary (self-contained)
-                     └─────────────┘
-    Tags: 🔴 BLOCKED | 🟡 FYI | 🟢 DONE
+FINISH     Summarize results, checks and remaining work in chat.
+  xsay "The tests passed. The changes are ready for review."
 
-  SESSION BOUNDARY
-  ────────────────
-    Context limits or unrecoverable error:
-      → Post final inflection summary: done / in-progress / remaining / blockers
-      → xsay "Surge, session ending. Summary posted."
-
-  ON COMPLETION
-  ─────────────
-    TLDR list with {1} pauses between items:
-      xsay narrate: "Item one. {1} Item two. {1} Item three."
-    + chat: ascii diagram of what changed + standard end-turn summary
-AFKEOF
+If the session ends early, leave a handoff in chat and say what remains.
+EOF
 }
 
 show_config_info() {
@@ -1691,7 +1483,7 @@ ARCHITECTURE
 
 REPO CONTEXT
   When you switch git repos, xsay announces the new repository
-  context (name, branch, last commit) using the [nathan] voice profile.
+  context according to the configured template using the [nathan] voice profile.
 
   The [nathan] section in .xsay controls per-project announcements:
     stale_minutes=5    re-announce after N min idle (0=always, -1=never)
@@ -1702,16 +1494,16 @@ REPO CONTEXT
   Staleness: file mtime compared against stale_minutes (macOS stat -f %m).
 
 PROFILE SYSTEM
-  Built-in profiles synced from master: evan, nathan, zoe, tom.
+  Omit the prefix to use the project default. An unset voice uses macOS.
+  See CURRENT PROFILES for this project. Use say -v '?' to check availability.
   Custom profiles preserved by --update.
 
-  Voice-name profiles: section names match the voice (e.g., [evan] = Evan).
+  A profile name is a shortcut for its configured voice and settings.
   Comma-separated flags: flag=zoe,narrate (all resolve to [zoe]).
   Flags: narrate→zoe, repo→nathan.
   Explicit: -v evan "message" selects by section name directly.
 
-  Voices: Evan (Enhanced), Nathan (Enhanced), Zoe (Premium), Tom (Enhanced)
-  See all voices: say -v '?'
+  Optional US English profiles use Voice 1 (Aaron) and Voice 4 (Nora).
 
 VOLUME & PITCH
   volume=0.0-1.0    controls output volume via [[volm V]]
@@ -1746,7 +1538,7 @@ SPEC:
   PRE: CLI args provided.
   IO:
     in: argv[1..] → flags and/or message
-    out: stdout confirmation; warnings on stderr; optional logging and TTS side effects.
+    out: quiet on success, optional diagnostics on stderr; warnings on stderr; optional logging and TTS side effects.
   BEHAVIOR:
     - If first arg is "--consumer", run consumer_loop and exit.
     - Parse CLI flags: -v NAME (voice profile), -l (list profiles), --update (sync from master).
@@ -1759,7 +1551,7 @@ SPEC:
     - Log via log_message_yaml respecting config and flags.
     - Announce repo context via git_context_info/should_announce_repo when repo changes.
     - Invoke TTS via write_to_fifo (repo announcement + main message).
-    - Print confirmation "xsay: [profile] Sent: <message>" and exit 0.
+    - With --verbose, report successful queue writes on stderr.
   SUCCESS: message logged (when enabled) and spoken (when possible).
   FAILURE: invalid input or unknown profile leads to nonzero exit.
   INVAR: never write outside configured logging path; never block due to logging/TTS failures.
@@ -1776,6 +1568,7 @@ main() {
   fi
 
   local voice_profile="default"
+  local verbose="false"
   local list_mode="false"
   local help_mode="false"
   local update_mode="false"
@@ -1789,6 +1582,10 @@ main() {
     case "$1" in
       -h|--help)
         help_mode="true"
+        shift
+        ;;
+      --verbose)
+        verbose="true"
         shift
         ;;
       --version)
@@ -1860,9 +1657,6 @@ main() {
 
   ensure_master_config
   interactive_create_xsay "${project_root}"
-  if [ -n "${XSAY_RESOLVED_ROOT}" ]; then
-    project_root="${XSAY_RESOLVED_ROOT}"
-  fi
 
   # Config info mode: show paths, architecture, setup details
   if [ "${config_mode}" = "true" ]; then
@@ -1873,8 +1667,7 @@ main() {
 
   # Context mode: LLM-optimized spec
   if [ "${context_mode}" = "true" ]; then
-    config_parse "${project_root}"
-    show_context "${project_root}"
+    show_context
     exit 0
   fi
 
@@ -1922,7 +1715,7 @@ main() {
 
   # Help mode: show help and exit (also triggered by no args)
   if [ "${help_mode}" = "true" ] || { [ "$#" -eq 0 ] && [ "${list_mode}" = "false" ]; }; then
-    show_help "${project_root}"
+    show_help
     exit 0
   fi
 
@@ -1971,9 +1764,11 @@ main() {
     write_to_fifo "${repo_voice}" "${repo_rate}" "${repo_volume}" "${repo_pitch}" "${context_msg}"
   fi
 
-  write_to_fifo "${CONFIG_VOICE}" "${CONFIG_RATE}" "${CONFIG_VOLUME}" "${CONFIG_PITCH}" "${msg}"
-
-  echo "xsay: [${voice_profile}] Sent: ${msg}"
+  local diagnostic_profile=""
+  if [ "${verbose}" = "true" ]; then
+    diagnostic_profile="${voice_profile}"
+  fi
+  write_to_fifo "${CONFIG_VOICE}" "${CONFIG_RATE}" "${CONFIG_VOLUME}" "${CONFIG_PITCH}" "${msg}" "${diagnostic_profile}"
 }
 
 if [ "${BASH_SOURCE[0]:-}" = "$0" ]; then
