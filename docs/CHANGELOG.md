@@ -1,5 +1,10 @@
 # xsay Changelog
 
+## v3.6.1 — 2026-12-30
+
+- Start the speech worker in a separate session so short-lived shells can exit without cutting off playback. The launcher uses the system Perl interpreter.
+- Wait for the queue reader to be ready and share a single worker across simultaneous starts. Preserve ordered playback and the 30-second idle timeout.
+
 ## v3.6.0 — 2026-12-27
 
 - Speech requests are quiet on success. `--verbose` reports the requested profile and message on stderr after a queue write.

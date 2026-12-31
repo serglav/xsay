@@ -1,6 +1,6 @@
 # xsay
 
-**xsay v3.6.0** reads text aloud on macOS. See [release notes](docs/CHANGELOG.md) for changes and upgrade guidance.
+**xsay v3.6.1** reads text aloud on macOS. See [release notes](docs/CHANGELOG.md) for changes and upgrade guidance.
 
 ```bash
 xsay "Hello world"
@@ -244,11 +244,11 @@ template=REPO {repo}.
 xsay uses an async FIFO queue architecture:
 
 1. `xsay "message"` writes to a named pipe (`/tmp/xsay-$USER.fifo`)
-2. A background consumer process reads from the pipe and calls macOS `say`
+2. A background worker in a separate session reads the pipe and calls macOS `say`
 3. Speech plays in order after queueing
 4. The consumer self-terminates after 30 seconds of silence
 
-This means xsay never blocks your terminal or scripts. Use `xsay -k` to kill the consumer and all speech immediately.
+On first use, xsay waits for the worker to open the queue. The calling shell can then exit while playback continues. Use `xsay -k` to stop playback and clear the queue.
 
 ---
 
@@ -256,6 +256,7 @@ This means xsay never blocks your terminal or scripts. Use `xsay -k` to kill the
 
 - macOS 12+ (uses the built-in `say` command)
 - bash 3.2+ (ships with macOS)
+- macOS `/usr/bin/perl` with POSIX and Fcntl for starting the worker
 - Additional voices are optional
 
 ---

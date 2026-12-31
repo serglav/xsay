@@ -1,5 +1,5 @@
 #!/bin/bash
-# xsay v3.6.0 — project-aware macOS TTS with voice-name profiles + inline sound effects
+# xsay v3.6.1 — project-aware macOS TTS with voice-name profiles + inline sound effects
 
 set -o errexit
 set -o nounset
@@ -507,7 +507,7 @@ ensure_master_config() {
 
   # Fallback: write minimal seed config (broken install — shipped default missing)
   {
-    echo "# xsay v3.6.0 master config"
+    echo "# xsay v3.6.1 master config"
     echo "# voice=  (empty = use macOS system voice; set to override)"
     echo "rate=${DEFAULT_RATE}"
     echo "volume=${DEFAULT_VOLUME}"
@@ -583,7 +583,7 @@ interactive_create_xsay() {
 
   # Last resort when the master config cannot be copied.
   {
-    echo "# xsay v3.6.0 master config"
+    echo "# xsay v3.6.1 master config"
     echo "# Keys: voice, rate (wpm), volume (0.0-1.0), pitch (0-127), flag (comma-separated triggers)"
     echo "# voice=  (empty = use macOS system voice; set to override)"
     echo "rate=${DEFAULT_RATE}"
@@ -959,15 +959,15 @@ ensure_consumer():
   BEHAVIOR:
     - Create FIFO at FIFO_PATH with mkfifo if absent; warn on failure and return 1.
     - If PID_FILE exists and the recorded PID is alive (kill -0), return 0 immediately.
-    - Double-fork spawn of this script with --consumer flag; sleep 0.05 for cold start.
+    - Start a separate session and wait for a live reader to publish its PID.
   SUCCESS: consumer process running.
-  FAILURE: warn and return 1 if the FIFO cannot be created.
+  FAILURE: warn and return 1 if the FIFO or consumer cannot be started.
   INVAR: idempotent; at most one consumer per FIFO_PATH.
 
 consumer_loop():
   BEHAVIOR:
-    - Write own PID to PID_FILE.
     - Open FIFO read+write on fd 3 (keeps pipe open even when no producer).
+    - Publish PID only after opening the FIFO.
     - Read lines with 30s timeout; on timeout break and exit cleanly.
     - Skip empty lines.
     - Parse "voice|rate|vol|pitch|message" protocol (5-field) or "voice|rate|message" (3-field compat); invoke `say -v voice -r rate "[[volm vol]][[pbas pitch]]message"`.
@@ -981,7 +981,7 @@ API:
   consumer_loop()
 DOCSTRING CONTRACT:
   PRE: BASH_SOURCE[0] is the script path; FIFO_PATH and PID_FILE are writable /tmp paths.
-  POST: consumer running after ensure_consumer; FIFO and PID_FILE cleaned up after consumer_loop exits.
+  POST: on idle exit the PID file is removed and the FIFO remains reusable.
 '
 kill_all() {
   local killed=0
@@ -1013,34 +1013,47 @@ kill_all() {
   fi
 }
 
+consumer_ready() {
+  local pid
+  [ -s "${PID_FILE}" ] && IFS= read -r pid < "${PID_FILE}" &&
+    [[ "$pid" =~ ^[1-9][0-9]*$ ]] && kill -0 "$pid" 2>/dev/null
+}
+
 ensure_consumer() {
   if [ ! -p "${FIFO_PATH}" ]; then
-    if ! mkfifo "${FIFO_PATH}" 2>/dev/null; then
+    if ! mkfifo "${FIFO_PATH}" 2>/dev/null && [ ! -p "${FIFO_PATH}" ]; then
       echo "Warning: Could not create FIFO at '${FIFO_PATH}'; TTS skipped for this message." >&2
       return 1
     fi
   fi
 
-  if [ -f "${PID_FILE}" ]; then
-    local existing_pid
-    existing_pid="$(cat "${PID_FILE}" 2>/dev/null || echo "")"
-    if [ -n "${existing_pid}" ] && kill -0 "${existing_pid}" 2>/dev/null; then
-      return 0
-    fi
-  fi
+  if consumer_ready; then return 0; fi
 
-  # Double-fork to fully detach consumer from calling process
-  ( ( exec "${BASH_SOURCE[0]}" --consumer >/dev/null 2>&1 ) & ) &
+  # A background fork alone stays in the shell's process group. Start a
+  # new session before exec so shell cleanup cannot interrupt playback.
+  # Reserve fd 3 for the FIFO. Keep the PID file locked on a higher fd
+  # across exec so concurrent cold starts share a single reader.
+  /usr/bin/perl -MPOSIX=setsid -MFcntl=:flock,F_SETFD -e '
+    open(my $lock, ">>", shift) or die $!;
+    flock($lock, LOCK_EX | LOCK_NB) or exit 0;
+    fcntl($lock, F_SETFD, 0) or die $!;
+    defined(setsid()) or die $!;
+    exec {$ARGV[0]} @ARGV or die $!;
+  ' "${PID_FILE}" "${BASH_SOURCE[0]}" --consumer 3</dev/null </dev/null >/dev/null 2>&1 &
 
-  # Brief pause to allow consumer cold start before first write
-  sleep 0.05
+  local attempt
+  for ((attempt=0; attempt<100; attempt++)); do
+    if consumer_ready; then return 0; fi
+    sleep 0.01
+  done
+  echo "Warning: speech worker did not become ready; TTS skipped." >&2
+  return 1
 }
 
 consumer_loop() {
-  echo "$$" > "${PID_FILE}"
-
-  # Open FIFO for both read and write; keeps pipe alive with no producers
+  # Keep fd 3 available for the FIFO without replacing the inherited lock.
   exec 3<>"${FIFO_PATH}"
+  echo "$$" > "${PID_FILE}"
 
   while true; do
     local line
@@ -1340,7 +1353,7 @@ list_sounds() {
 
 show_help() {
   cat <<'EOF'
-xsay v3.6.0 — macOS text to speech
+xsay v3.6.1 — macOS text to speech
 
   xsay "Tests passed. The build is ready."
 
@@ -1477,8 +1490,8 @@ ARCHITECTURE
   Consumer applies [[volm V]][[pbas P]] prefix before calling say.
   Backward-compatible: consumer also handles v2 3-field lines.
 
-  On first call, ensure_consumer() double-forks a background process
-  that reads from the FIFO. The consumer writes its PID to ${PID_FILE}.
+  On first call, ensure_consumer() starts a separate session for playback.
+  The consumer opens the FIFO before writing its PID to ${PID_FILE}.
   Subsequent calls check PID liveness before spawning.
 
 REPO CONTEXT
@@ -1589,7 +1602,7 @@ main() {
         shift
         ;;
       --version)
-        echo "xsay 3.6.0"
+        echo "xsay 3.6.1"
         exit 0
         ;;
       -v|--voice)
